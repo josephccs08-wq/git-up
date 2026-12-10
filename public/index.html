@@ -121,7 +121,7 @@
   <div class="wrap">
     <header>
       <h1>VERCEL GITHUB REPO & ZIP DEPLOYER</h1>
-      <p>Semua konfigurasi (Token, Owner/Org, Nama Repo, Branch, dan File ZIP) diisi langsung di halaman web tanpa .env.</p>
+      <p>Semua konfigurasi (Token, Owner/Org, Nama Repo, Branch, dan File ZIP) diisi langsung di halaman web saat server berjalan tanpa .env.</p>
     </header>
 
     <div class="card">
@@ -192,34 +192,48 @@
 
     window.addEventListener('DOMContentLoaded', function () {
       savedFields.forEach(function (id) {
-        var val = localStorage.getItem('vercel_gh_' + id);
+        var val = localStorage.getItem('vercel_gh_full_' + id);
         if (val !== null) {
           document.getElementById(id).value = val;
         }
       });
-      var priv = localStorage.getItem('vercel_gh_isPrivate');
+      var priv = localStorage.getItem('vercel_gh_full_isPrivate');
       if (priv !== null) {
         document.getElementById('isPrivate').checked = priv === 'true';
+      }
+      var createMiss = localStorage.getItem('vercel_gh_full_createIfMissing');
+      if (createMiss !== null) {
+        document.getElementById('createIfMissing').checked = createMiss === 'true';
+      }
+      var stripRoot = localStorage.getItem('vercel_gh_full_stripRootFolder');
+      if (stripRoot !== null) {
+        document.getElementById('stripRootFolder').checked = stripRoot === 'true';
       }
     });
 
     function saveConfig() {
       savedFields.forEach(function (id) {
-        localStorage.setItem('vercel_gh_' + id, document.getElementById(id).value);
+        localStorage.setItem('vercel_gh_full_' + id, document.getElementById(id).value);
       });
-      localStorage.setItem('vercel_gh_isPrivate', String(document.getElementById('isPrivate').checked));
+      localStorage.setItem('vercel_gh_full_isPrivate', String(document.getElementById('isPrivate').checked));
+      localStorage.setItem('vercel_gh_full_createIfMissing', String(document.getElementById('createIfMissing').checked));
+      localStorage.setItem('vercel_gh_full_stripRootFolder', String(document.getElementById('stripRootFolder').checked));
       writeLog('CONFIG SAVED', { message: 'Konfigurasi tersimpan di localStorage browser.' });
     }
 
     function clearConfig() {
       savedFields.forEach(function (id) {
-        localStorage.removeItem('vercel_gh_' + id);
+        localStorage.removeItem('vercel_gh_full_' + id);
         if (id === 'branchName') document.getElementById(id).value = 'main';
         else if (id === 'commitMsg') document.getElementById(id).value = 'Upload extracted files from ZIP';
         else document.getElementById(id).value = '';
       });
-      localStorage.removeItem('vercel_gh_isPrivate');
+      localStorage.removeItem('vercel_gh_full_isPrivate');
+      localStorage.removeItem('vercel_gh_full_createIfMissing');
+      localStorage.removeItem('vercel_gh_full_stripRootFolder');
       document.getElementById('isPrivate').checked = false;
+      document.getElementById('createIfMissing').checked = true;
+      document.getElementById('stripRootFolder').checked = false;
       writeLog('CONFIG RESET', { message: 'Konfigurasi browser telah direset.' });
     }
 

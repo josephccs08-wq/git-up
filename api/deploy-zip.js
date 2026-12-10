@@ -28,7 +28,13 @@ function collectFilesFromZipBuffer(zipBuffer, stripRootFolder) {
     if (entry.isDirectory) continue;
 
     const cleanPath = String(entry.entryName || '').replace(/^\/+/, '');
-    if (!cleanPath || cleanPath.includes('..') || cleanPath.startsWith('__MACOSX/') || cleanPath.endsWith('/.DS_Store') || cleanPath === '.DS_Store') {
+    if (
+      !cleanPath ||
+      cleanPath.includes('..') ||
+      cleanPath.startsWith('__MACOSX/') ||
+      cleanPath.endsWith('/.DS_Store') ||
+      cleanPath === '.DS_Store'
+    ) {
       continue;
     }
 
@@ -44,7 +50,6 @@ function collectFilesFromZipBuffer(zipBuffer, stripRootFolder) {
     return rawFiles;
   }
 
-  // Cek apakah semua file berada di dalam 1 folder pembungkus terluar yang sama
   const topSegments = new Set();
   let allInsideFolder = true;
   for (let i = 0; i < rawFiles.length; i++) {
@@ -97,7 +102,6 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    // 1. Verifikasi user dari token
     const userResp = await fetch('https://api.github.com/user', {
       method: 'GET',
       headers: getGhHeaders(token)
@@ -114,17 +118,21 @@ module.exports = async function handler(req, res) {
     const authLogin = userData.login;
     const owner = (body.owner || '').trim() || authLogin;
 
-    // 2. Cek apakah repositori sudah ada; jika belum dan create_if_missing aktif, buat otomatis
-    const repoCheckUrl = 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName);
+    const repoCheckUrl =
+      'https://api.github.com/repos/' +
+      encodeURIComponent(owner) +
+      '/' +
+      encodeURIComponent(repoName);
     let repoResp = await fetch(repoCheckUrl, {
       method: 'GET',
       headers: getGhHeaders(token)
     });
 
     if (repoResp.status === 404 && createIfMissing) {
-      const createUrl = (owner.toLowerCase() !== String(authLogin).toLowerCase())
-        ? 'https://api.github.com/orgs/' + encodeURIComponent(owner) + '/repos'
-        : 'https://api.github.com/user/repos';
+      const createUrl =
+        owner.toLowerCase() !== String(authLogin).toLowerCase()
+          ? 'https://api.github.com/orgs/' + encodeURIComponent(owner) + '/repos'
+          : 'https://api.github.com/user/repos';
 
       const makeResp = await fetch(createUrl, {
         method: 'POST',
@@ -145,7 +153,6 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      // Beri jeda singkat agar GitHub selesai menginisialisasi default branch
       await new Promise((r) => setTimeout(r, 1200));
 
       repoResp = await fetch(repoCheckUrl, {
@@ -163,7 +170,6 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // 3. Ekstrak ZIP dari buffer di memori
     const zipBuffer = Buffer.from(zipBase64, 'base64');
     const extractedFiles = collectFilesFromZipBuffer(zipBuffer, stripRootFolder);
 
@@ -175,31 +181,39 @@ module.exports = async function handler(req, res) {
     }
 
     const targetBranch = branch || repoInfo.default_branch || 'main';
-    const baseRepoApi = 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName);
+    const baseRepoApi =
+      'https://api.github.com/repos/' +
+      encodeURIComponent(owner) +
+      '/' +
+      encodeURIComponent(repoName);
 
-    // 4. Ambil ref branch jika sudah ada
     let parentSha = null;
     let baseTreeSha = null;
-    const refResp = await fetch(baseRepoApi + '/git/ref/heads/' + encodeURIComponent(targetBranch), {
-      method: 'GET',
-      headers: getGhHeaders(token)
-    });
+    const refResp = await fetch(
+      baseRepoApi + '/git/ref/heads/' + encodeURIComponent(targetBranch),
+      {
+        method: 'GET',
+        headers: getGhHeaders(token)
+      }
+    );
 
     if (refResp.ok) {
       const refJson = await refResp.json();
       parentSha = refJson.object && refJson.object.sha;
       if (parentSha) {
-        const commitResp = await fetch(baseRepoApi + '/git/commits/' + encodeURIComponent(parentSha), {
-          method: 'GET',
-          headers: getGhHeaders(token)
-        });
+        const commitResp = await fetch(
+          baseRepoApi + '/git/commits/' + encodeURIComponent(parentSha),
+          {
+            method: 'GET',
+            headers: getGhHeaders(token)
+          }
+        );
         if (commitResp.ok) {
           const commitJson = await commitResp.json();
           baseTreeSha = commitJson.tree && commitJson.tree.sha;
         }
       }
     } else if (refResp.status === 409) {
-      // Kasus khusus: Repo ada tapi kosong total (0 commit) -> init commit pertama via Contents API
       const firstFile = extractedFiles[0];
       const initResp = await fetch(baseRepoApi + '/contents/' + encodeURI(firstFile.path), {
         method: 'PUT',
@@ -232,12 +246,10 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      // Ambil parentSha & baseTreeSha setelah initial commit berhasil
       parentSha = initJson.commit && initJson.commit.sha;
       baseTreeSha = initJson.commit && initJson.commit.tree && initJson.commit.tree.sha;
     }
 
-    // 5. Buat blob untuk setiap file yang diekstrak
     const treeItems = [];
     for (let i = 0; i < extractedFiles.length; i++) {
       const f = extractedFiles[i];
@@ -265,7 +277,6 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // 6. Buat tree baru
     const treePayload = { tree: treeItems };
     if (baseTreeSha) {
       treePayload.base_tree = baseTreeSha;
@@ -284,7 +295,6 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // 7. Buat commit baru
     const commitPayload = {
       message: commitMessage,
       tree: treeJson.sha
@@ -307,16 +317,18 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // 8. Update atau buat branch ref
     if (parentSha) {
-      const patchRefResp = await fetch(baseRepoApi + '/git/refs/heads/' + encodeURIComponent(targetBranch), {
-        method: 'PATCH',
-        headers: getGhHeaders(token),
-        body: JSON.stringify({
-          sha: newCommitJson.sha,
-          force: true
-        })
-      });
+      const patchRefResp = await fetch(
+        baseRepoApi + '/git/refs/heads/' + encodeURIComponent(targetBranch),
+        {
+          method: 'PATCH',
+          headers: getGhHeaders(token),
+          body: JSON.stringify({
+            sha: newCommitJson.sha,
+            force: true
+          })
+        }
+      );
       const patchRefJson = await patchRefResp.json();
       if (!patchRefResp.ok) {
         return res.status(patchRefResp.status).json({
