@@ -78,7 +78,7 @@
         </div>
         <div>
           <h1 class="text-lg font-semibold tracking-tight text-zinc-900">GitPush Uploader</h1>
-          <p class="text-xs text-zinc-500">Ekstrak ZIP & push ke GitHub dalam sekali klik</p>
+          <p class="text-xs text-zinc-500">Ekstrak ZIP & push ke GitHub (Auto-init repo kosong)</p>
         </div>
       </div>
 
@@ -132,7 +132,7 @@
               title="Tampilkan / Sembunyikan Token"
               class="absolute inset-y-0 right-0 px-3 flex items-center text-zinc-400 hover:text-zinc-700"
             >
-              <svg id="eyeIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                 <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
               </svg>
@@ -172,12 +172,11 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label for="branch" class="block text-xs font-medium text-zinc-700 mb-1.5">
-              Branch Target
+              Branch Target <span class="text-zinc-400 font-normal">(Auto-detect jika kosong)</span>
             </label>
             <input
               type="text"
               id="branch"
-              value="main"
               placeholder="main"
               class="input-field font-mono"
             />
@@ -269,20 +268,46 @@
       </button>
     </form>
 
-    <!-- Status Notification / Result Card -->
-    <div id="statusBox" class="hidden card p-5 space-y-3 transition-all">
+    <!-- Status Notification / Result & Detailed Debug Log Card -->
+    <div id="statusBox" class="hidden card p-5 space-y-4 transition-all">
       <div class="flex items-start justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div id="statusIcon"></div>
+        <div class="flex items-start gap-3">
+          <div id="statusIcon" class="mt-0.5"></div>
           <div>
             <h3 id="statusTitle" class="text-sm font-semibold"></h3>
-            <p id="statusDesc" class="text-xs text-zinc-500 mt-0.5"></p>
+            <p id="statusDesc" class="text-xs text-zinc-600 mt-0.5 leading-relaxed"></p>
           </div>
         </div>
+        <button
+          type="button"
+          id="copyLogBtn"
+          class="shrink-0 text-[11px] font-medium px-2.5 py-1 rounded-md bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition"
+        >
+          Salin Log
+        </button>
       </div>
 
-      <div id="fileListContainer" class="hidden pt-2 border-t border-zinc-100">
-        <p class="text-[11px] font-medium text-zinc-500 mb-2">Daftar berkas yang diunggah:</p>
+      <!-- Detailed Error Diagnostics (if error occurs) -->
+      <div id="errorDetailContainer" class="hidden pt-3 border-t border-zinc-100 space-y-2">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-red-600">Diagnostik Error Lengkap:</p>
+        <pre
+          id="errorDetailJson"
+          class="text-[11px] font-mono text-red-900 bg-red-50/70 border border-red-200/80 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap leading-relaxed"
+        ></pre>
+      </div>
+
+      <!-- Execution Timeline Logs -->
+      <div id="timelineContainer" class="hidden pt-3 border-t border-zinc-100 space-y-2">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Log Eksekusi Server:</p>
+        <div
+          id="timelineList"
+          class="text-[11px] font-mono bg-zinc-900 text-zinc-200 rounded-lg p-3 max-h-48 overflow-y-auto space-y-1.5"
+        ></div>
+      </div>
+
+      <!-- Uploaded Files List -->
+      <div id="fileListContainer" class="hidden pt-3 border-t border-zinc-100">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">Berkas yang diunggah:</p>
         <ul
           id="fileList"
           class="text-xs font-mono text-zinc-700 bg-zinc-50 border border-zinc-200/70 rounded-lg p-3 max-h-44 overflow-y-auto space-y-1"
@@ -309,13 +334,18 @@
     const statusIcon = document.getElementById('statusIcon');
     const statusTitle = document.getElementById('statusTitle');
     const statusDesc = document.getElementById('statusDesc');
+    const errorDetailContainer = document.getElementById('errorDetailContainer');
+    const errorDetailJson = document.getElementById('errorDetailJson');
+    const timelineContainer = document.getElementById('timelineContainer');
+    const timelineList = document.getElementById('timelineList');
     const fileListContainer = document.getElementById('fileListContainer');
     const fileList = document.getElementById('fileList');
     const submitBtn = document.getElementById('submitBtn');
     const btnText = document.getElementById('btnText');
     const savedBadge = document.getElementById('savedBadge');
 
-    // Load saved settings
+    let lastRawResponse = null;
+
     window.addEventListener('DOMContentLoaded', () => {
       let hasSaved = false;
       fields.forEach((id) => {
@@ -328,7 +358,6 @@
       if (hasSaved) savedBadge.classList.remove('hidden');
     });
 
-    // Save config manually
     document.getElementById('saveConfigBtn').addEventListener('click', () => {
       fields.forEach((id) => {
         localStorage.setItem('gitpush_' + id, document.getElementById(id).value);
@@ -340,24 +369,28 @@
       }, 2000);
     });
 
-    // Reset config
     document.getElementById('clearConfigBtn').addEventListener('click', () => {
       fields.forEach((id) => {
         localStorage.removeItem('gitpush_' + id);
-        if (id === 'branch') document.getElementById(id).value = 'main';
-        else if (id === 'commitMessage') document.getElementById(id).value = 'Upload files via GitPush Web';
+        if (id === 'commitMessage') document.getElementById(id).value = 'Upload files via GitPush Web';
         else document.getElementById(id).value = '';
       });
       savedBadge.classList.add('hidden');
     });
 
-    // Toggle Token Visibility
     document.getElementById('toggleTokenBtn').addEventListener('click', () => {
       const tokenInput = document.getElementById('token');
       tokenInput.type = tokenInput.type === 'password' ? 'text' : 'password';
     });
 
-    // Drag and Drop Handlers
+    document.getElementById('copyLogBtn').addEventListener('click', () => {
+      if (!lastRawResponse) return;
+      navigator.clipboard.writeText(JSON.stringify(lastRawResponse, null, 2));
+      const btn = document.getElementById('copyLogBtn');
+      btn.textContent = 'Tersalin!';
+      setTimeout(() => (btn.textContent = 'Salin Log'), 2000);
+    });
+
     dropZone.addEventListener('click', () => fileInput.click());
 
     dropZone.addEventListener('dragover', (e) => {
@@ -418,20 +451,19 @@
       });
     }
 
-    // Form Submit
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const file = fileInput.files[0];
       if (!file) return;
 
-      // Auto-save config
       fields.forEach((id) => {
         localStorage.setItem('gitpush_' + id, document.getElementById(id).value);
       });
       savedBadge.classList.remove('hidden');
 
       if (file.size > 3.2 * 1024 * 1024) {
-        showStatus('error', 'Ukuran File Terlalu Besar', 'Batas aman Vercel Serverless Function adalah ~3.2 MB per unggahan.');
+        lastRawResponse = { error: 'PAYLOAD_TOO_LARGE', fileSize: file.size, maxAllowed: 3355443 };
+        showStatus('error', 'Ukuran File Terlalu Besar', 'Batas aman Vercel Serverless Function adalah ~3.2 MB per unggahan.', lastRawResponse, []);
         return;
       }
 
@@ -444,8 +476,11 @@
         Memproses & Mengunggah...
       `;
       statusBox.classList.add('hidden');
+      errorDetailContainer.classList.add('hidden');
+      timelineContainer.classList.add('hidden');
       fileListContainer.classList.add('hidden');
       fileList.innerHTML = '';
+      timelineList.innerHTML = '';
 
       try {
         const fileBase64 = await fileToBase64(file);
@@ -455,7 +490,7 @@
           token: document.getElementById('token').value.trim(),
           owner: document.getElementById('owner').value.trim(),
           repo: document.getElementById('repo').value.trim(),
-          branch: document.getElementById('branch').value.trim() || 'main',
+          branch: document.getElementById('branch').value.trim(),
           targetPath: document.getElementById('targetPath').value.trim(),
           commitMessage: document.getElementById('commitMessage').value.trim() || 'Upload files via GitPush Web',
           fileName: file.name,
@@ -469,16 +504,34 @@
           body: JSON.stringify(payload),
         });
 
-        const result = await response.json();
+        const rawText = await response.text();
+        let result;
+        try {
+          result = JSON.parse(rawText);
+        } catch (parseErr) {
+          throw {
+            message: `Server mengembalikan respons non-JSON (HTTP ${response.status})`,
+            details: { httpStatus: response.status, rawResponseSnippet: rawText.slice(0, 500) },
+            logs: [],
+          };
+        }
+
+        lastRawResponse = result;
 
         if (!response.ok) {
-          throw new Error(result.error || 'Terjadi kesalahan saat mengunggah.');
+          throw {
+            message: result.error || 'Terjadi kesalahan saat mengunggah.',
+            details: result.details || null,
+            logs: result.logs || [],
+          };
         }
 
         showStatus(
           'success',
           `Berhasil Mengunggah ${result.uploadedCount} Berkas`,
-          `Commit <a href="${result.commitUrl}" target="_blank" class="font-mono underline text-zinc-900 hover:text-black font-medium">${result.commitSha.substring(0, 7)}</a> telah didorong ke GitHub.`
+          `Commit <a href="${result.commitUrl}" target="_blank" class="font-mono underline text-zinc-900 hover:text-black font-medium">${result.commitSha.substring(0, 7)}</a> telah didorong ke branch <span class="font-mono font-medium">${result.branch}</span>.`,
+          null,
+          result.logs || []
         );
 
         if (result.files && result.files.length > 0) {
@@ -491,14 +544,16 @@
           });
         }
       } catch (err) {
-        showStatus('error', 'Gagal Mengunggah', err.message);
+        const errorObj = err instanceof Error ? { message: err.message, details: null, logs: [] } : err;
+        lastRawResponse = errorObj;
+        showStatus('error', 'Gagal Mengunggah', errorObj.message, errorObj.details, errorObj.logs);
       } finally {
         submitBtn.disabled = false;
         btnText.textContent = 'Upload & Push ke GitHub';
       }
     });
 
-    function showStatus(type, title, descHtml) {
+    function showStatus(type, title, descHtml, details, logs) {
       statusBox.classList.remove('hidden');
       statusTitle.textContent = title;
       statusDesc.innerHTML = descHtml;
@@ -521,6 +576,32 @@
             </svg>
           </div>
         `;
+      }
+
+      if (details) {
+        errorDetailContainer.classList.remove('hidden');
+        errorDetailJson.textContent = JSON.stringify(details, null, 2);
+      } else {
+        errorDetailContainer.classList.add('hidden');
+      }
+
+      if (logs && logs.length > 0) {
+        timelineContainer.classList.remove('hidden');
+        logs.forEach((item) => {
+          const row = document.createElement('div');
+          const colorMap = {
+            info: 'text-sky-400',
+            success: 'text-emerald-400',
+            warning: 'text-amber-400',
+            error: 'text-rose-400',
+          };
+          const badgeColor = colorMap[item.status] || 'text-zinc-400';
+          const shortTime = item.time ? item.time.split('T')[1].replace('Z', '') : '';
+          row.innerHTML = `<span class="text-zinc-500">[${shortTime}]</span> <span class="${badgeColor} font-semibold">[${item.step}]</span> <span>${item.msg}</span>`;
+          timelineList.appendChild(row);
+        });
+      } else {
+        timelineContainer.classList.add('hidden');
       }
     }
   </script>
