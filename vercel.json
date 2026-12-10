@@ -1,7 +1,10 @@
 {
   "functions": {
-    "api/upload.js": {
+    "api/deploy-zip.js": {
       "maxDuration": 30
+    },
+    "api/repo/create.js": {
+      "maxDuration": 15
     }
   }
 }
