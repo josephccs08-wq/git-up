@@ -1,0 +1,8 @@
+{
+  "name": "vercel-github-zip-uploader",
+  "version": "1.0.0",
+  "description": "Upload dan ekstrak file ZIP langsung ke repositori GitHub via Vercel",
+  "dependencies": {
+    "adm-zip": "^0.5.16"
+  }
+}

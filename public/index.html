@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GitPush — Minimalist GitHub ZIP & File Uploader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #fafafa;
+      color: #09090b;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e4e4e7;
+      border-radius: 14px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03), 0 1px 2px rgba(0, 0, 0, 0.02);
+    }
+    .input-field {
+      width: 100%;
+      background-color: #ffffff;
+      border: 1px solid #e4e4e7;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.875rem;
+      color: #09090b;
+      transition: all 0.15s ease;
+    }
+    .input-field::placeholder {
+      color: #a1a1aa;
+    }
+    .input-field:hover {
+      border-color: #d4d4d8;
+    }
+    .input-field:focus {
+      outline: none;
+      border-color: #18181b;
+      box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.08);
+    }
+    .drop-zone {
+      border: 1.5px dashed #d4d4d8;
+      border-radius: 10px;
+      background-color: #fafafa;
+      transition: all 0.2s ease;
+    }
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: #18181b;
+      background-color: #f4f4f5;
+    }
+  </style>
+</head>
+<body class="min-h-screen py-10 px-4 sm:px-6 flex flex-col items-center justify-center">
+  <main class="w-full max-w-xl space-y-6">
+    <!-- Header -->
+    <header class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-zinc-900 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-semibold tracking-tight text-zinc-900">GitPush Uploader</h1>
+          <p class="text-xs text-zinc-500">Ekstrak ZIP & push ke GitHub dalam sekali klik</p>
+        </div>
+      </div>
+
+      <span id="savedBadge" class="hidden text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+        Config Tersimpan
+      </span>
+    </header>
+
+    <!-- Main Form -->
+    <form id="uploadForm" class="card p-6 sm:p-7 space-y-6">
+      <!-- Section 1: Repository Configuration -->
+      <section class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Konfigurasi Repositori
+          </h2>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              id="saveConfigBtn"
+              class="text-xs font-medium text-zinc-700 hover:text-zinc-950 bg-zinc-100 hover:bg-zinc-200/80 px-2.5 py-1 rounded-md transition"
+            >
+              Simpan
+            </button>
+            <button
+              type="button"
+              id="clearConfigBtn"
+              class="text-xs font-medium text-zinc-400 hover:text-red-600 px-2 py-1 rounded-md transition"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <!-- Token Input -->
+        <div>
+          <label for="token" class="block text-xs font-medium text-zinc-700 mb-1.5">
+            GitHub Personal Access Token
+          </label>
+          <div class="relative">
+            <input
+              type="password"
+              id="token"
+              placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+              class="input-field font-mono pr-10"
+              required
+            />
+            <button
+              type="button"
+              id="toggleTokenBtn"
+              title="Tampilkan / Sembunyikan Token"
+              class="absolute inset-y-0 right-0 px-3 flex items-center text-zinc-400 hover:text-zinc-700"
+            >
+              <svg id="eyeIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Owner & Repo -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="owner" class="block text-xs font-medium text-zinc-700 mb-1.5">
+              Username / Owner
+            </label>
+            <input
+              type="text"
+              id="owner"
+              placeholder="username"
+              class="input-field"
+              required
+            />
+          </div>
+          <div>
+            <label for="repo" class="block text-xs font-medium text-zinc-700 mb-1.5">
+              Nama Repositori
+            </label>
+            <input
+              type="text"
+              id="repo"
+              placeholder="nama-repo"
+              class="input-field"
+              required
+            />
+          </div>
+        </div>
+
+        <!-- Branch & Target Folder -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="branch" class="block text-xs font-medium text-zinc-700 mb-1.5">
+              Branch Target
+            </label>
+            <input
+              type="text"
+              id="branch"
+              value="main"
+              placeholder="main"
+              class="input-field font-mono"
+            />
+          </div>
+          <div>
+            <label for="targetPath" class="block text-xs font-medium text-zinc-700 mb-1.5">
+              Folder Tujuan <span class="text-zinc-400 font-normal">(Opsional)</span>
+            </label>
+            <input
+              type="text"
+              id="targetPath"
+              placeholder="root (kosongkan)"
+              class="input-field font-mono"
+            />
+          </div>
+        </div>
+      </section>
+
+      <hr class="border-zinc-100" />
+
+      <!-- Section 2: Upload & Commit -->
+      <section class="space-y-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+          Berkas & Commit
+        </h2>
+
+        <!-- Drag & Drop Area -->
+        <div>
+          <input type="file" id="fileInput" class="hidden" required />
+          <div
+            id="dropZone"
+            class="drop-zone p-6 text-center cursor-pointer flex flex-col items-center justify-center gap-2"
+          >
+            <div class="w-10 h-10 rounded-full bg-white border border-zinc-200 flex items-center justify-center text-zinc-600 shadow-2xs">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+            </div>
+            <div id="dropText">
+              <p class="text-sm font-medium text-zinc-800">
+                Klik untuk memilih file atau seret ke sini
+              </p>
+              <p class="text-xs text-zinc-400 mt-0.5">
+                Mendukung arsip .ZIP atau file satuan (Maksimal ~3.2 MB)
+              </p>
+            </div>
+            <div id="selectedFileInfo" class="hidden items-center gap-2 bg-white px-3 py-1.5 rounded-md border border-zinc-200 text-xs font-medium text-zinc-800">
+              <span id="selectedFileName" class="font-mono truncate max-w-[240px]"></span>
+              <span id="selectedFileSize" class="text-zinc-400"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Auto-extract ZIP Toggle -->
+        <div id="zipOptionBox" class="hidden items-center justify-between p-3 rounded-lg bg-zinc-50 border border-zinc-200/80">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2 py-0.5 text-[11px] font-mono font-medium bg-zinc-900 text-white rounded">ZIP</span>
+            <span class="text-xs font-medium text-zinc-700">Ekstrak isi arsip otomatis ke repositori</span>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input type="checkbox" id="extractZip" class="sr-only peer" checked />
+            <div class="w-9 h-5 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-zinc-900"></div>
+          </label>
+        </div>
+
+        <!-- Commit Message -->
+        <div>
+          <label for="commitMessage" class="block text-xs font-medium text-zinc-700 mb-1.5">
+            Pesan Commit
+          </label>
+          <input
+            type="text"
+            id="commitMessage"
+            value="Upload files via GitPush Web"
+            placeholder="Deskripsi perubahan..."
+            class="input-field"
+            required
+          />
+        </div>
+      </section>
+
+      <!-- Submit Button -->
+      <button
+        type="submit"
+        id="submitBtn"
+        class="w-full py-2.5 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-950 text-white text-sm font-medium transition flex items-center justify-center gap-2 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        <span id="btnText">Upload & Push ke GitHub</span>
+      </button>
+    </form>
+
+    <!-- Status Notification / Result Card -->
+    <div id="statusBox" class="hidden card p-5 space-y-3 transition-all">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div id="statusIcon"></div>
+          <div>
+            <h3 id="statusTitle" class="text-sm font-semibold"></h3>
+            <p id="statusDesc" class="text-xs text-zinc-500 mt-0.5"></p>
+          </div>
+        </div>
+      </div>
+
+      <div id="fileListContainer" class="hidden pt-2 border-t border-zinc-100">
+        <p class="text-[11px] font-medium text-zinc-500 mb-2">Daftar berkas yang diunggah:</p>
+        <ul
+          id="fileList"
+          class="text-xs font-mono text-zinc-700 bg-zinc-50 border border-zinc-200/70 rounded-lg p-3 max-h-44 overflow-y-auto space-y-1"
+        ></ul>
+      </div>
+    </div>
+
+    <footer class="text-center text-[11px] text-zinc-400">
+      Semua pengaturan disimpan secara lokal di browser Anda (localStorage).
+    </footer>
+  </main>
+
+  <script>
+    const fields = ['token', 'owner', 'repo', 'branch', 'targetPath', 'commitMessage'];
+    const fileInput = document.getElementById('fileInput');
+    const dropZone = document.getElementById('dropZone');
+    const dropText = document.getElementById('dropText');
+    const selectedFileInfo = document.getElementById('selectedFileInfo');
+    const selectedFileName = document.getElementById('selectedFileName');
+    const selectedFileSize = document.getElementById('selectedFileSize');
+    const zipOptionBox = document.getElementById('zipOptionBox');
+    const extractZipCheckbox = document.getElementById('extractZip');
+    const statusBox = document.getElementById('statusBox');
+    const statusIcon = document.getElementById('statusIcon');
+    const statusTitle = document.getElementById('statusTitle');
+    const statusDesc = document.getElementById('statusDesc');
+    const fileListContainer = document.getElementById('fileListContainer');
+    const fileList = document.getElementById('fileList');
+    const submitBtn = document.getElementById('submitBtn');
+    const btnText = document.getElementById('btnText');
+    const savedBadge = document.getElementById('savedBadge');
+
+    // Load saved settings
+    window.addEventListener('DOMContentLoaded', () => {
+      let hasSaved = false;
+      fields.forEach((id) => {
+        const saved = localStorage.getItem('gitpush_' + id);
+        if (saved !== null) {
+          document.getElementById(id).value = saved;
+          if (saved.trim() !== '') hasSaved = true;
+        }
+      });
+      if (hasSaved) savedBadge.classList.remove('hidden');
+    });
+
+    // Save config manually
+    document.getElementById('saveConfigBtn').addEventListener('click', () => {
+      fields.forEach((id) => {
+        localStorage.setItem('gitpush_' + id, document.getElementById(id).value);
+      });
+      savedBadge.classList.remove('hidden');
+      savedBadge.textContent = 'Tersimpan';
+      setTimeout(() => {
+        savedBadge.textContent = 'Config Tersimpan';
+      }, 2000);
+    });
+
+    // Reset config
+    document.getElementById('clearConfigBtn').addEventListener('click', () => {
+      fields.forEach((id) => {
+        localStorage.removeItem('gitpush_' + id);
+        if (id === 'branch') document.getElementById(id).value = 'main';
+        else if (id === 'commitMessage') document.getElementById(id).value = 'Upload files via GitPush Web';
+        else document.getElementById(id).value = '';
+      });
+      savedBadge.classList.add('hidden');
+    });
+
+    // Toggle Token Visibility
+    document.getElementById('toggleTokenBtn').addEventListener('click', () => {
+      const tokenInput = document.getElementById('token');
+      tokenInput.type = tokenInput.type === 'password' ? 'text' : 'password';
+    });
+
+    // Drag and Drop Handlers
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        fileInput.files = e.dataTransfer.files;
+        handleFileSelection();
+      }
+    });
+
+    fileInput.addEventListener('change', handleFileSelection);
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    function handleFileSelection() {
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      dropText.classList.add('hidden');
+      selectedFileInfo.classList.remove('hidden');
+      selectedFileInfo.classList.add('flex');
+      selectedFileName.textContent = file.name;
+      selectedFileSize.textContent = `(${formatBytes(file.size)})`;
+
+      if (file.name.toLowerCase().endsWith('.zip')) {
+        zipOptionBox.classList.remove('hidden');
+        zipOptionBox.classList.add('flex');
+        extractZipCheckbox.checked = true;
+      } else {
+        zipOptionBox.classList.add('hidden');
+        zipOptionBox.classList.remove('flex');
+        extractZipCheckbox.checked = false;
+      }
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = (err) => reject(err);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Form Submit
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      // Auto-save config
+      fields.forEach((id) => {
+        localStorage.setItem('gitpush_' + id, document.getElementById(id).value);
+      });
+      savedBadge.classList.remove('hidden');
+
+      if (file.size > 3.2 * 1024 * 1024) {
+        showStatus('error', 'Ukuran File Terlalu Besar', 'Batas aman Vercel Serverless Function adalah ~3.2 MB per unggahan.');
+        return;
+      }
+
+      submitBtn.disabled = true;
+      btnText.innerHTML = `
+        <svg class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+        Memproses & Mengunggah...
+      `;
+      statusBox.classList.add('hidden');
+      fileListContainer.classList.add('hidden');
+      fileList.innerHTML = '';
+
+      try {
+        const fileBase64 = await fileToBase64(file);
+        const isZip = file.name.toLowerCase().endsWith('.zip') && extractZipCheckbox.checked;
+
+        const payload = {
+          token: document.getElementById('token').value.trim(),
+          owner: document.getElementById('owner').value.trim(),
+          repo: document.getElementById('repo').value.trim(),
+          branch: document.getElementById('branch').value.trim() || 'main',
+          targetPath: document.getElementById('targetPath').value.trim(),
+          commitMessage: document.getElementById('commitMessage').value.trim() || 'Upload files via GitPush Web',
+          fileName: file.name,
+          fileBase64,
+          isZip,
+        };
+
+        const response = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(result.error || 'Terjadi kesalahan saat mengunggah.');
+        }
+
+        showStatus(
+          'success',
+          `Berhasil Mengunggah ${result.uploadedCount} Berkas`,
+          `Commit <a href="${result.commitUrl}" target="_blank" class="font-mono underline text-zinc-900 hover:text-black font-medium">${result.commitSha.substring(0, 7)}</a> telah didorong ke GitHub.`
+        );
+
+        if (result.files && result.files.length > 0) {
+          fileListContainer.classList.remove('hidden');
+          result.files.forEach((f) => {
+            const li = document.createElement('li');
+            li.className = 'flex items-center gap-2';
+            li.innerHTML = `<span class="text-emerald-600">+</span> <span class="truncate">${f}</span>`;
+            fileList.appendChild(li);
+          });
+        }
+      } catch (err) {
+        showStatus('error', 'Gagal Mengunggah', err.message);
+      } finally {
+        submitBtn.disabled = false;
+        btnText.textContent = 'Upload & Push ke GitHub';
+      }
+    });
+
+    function showStatus(type, title, descHtml) {
+      statusBox.classList.remove('hidden');
+      statusTitle.textContent = title;
+      statusDesc.innerHTML = descHtml;
+
+      if (type === 'success') {
+        statusTitle.className = 'text-sm font-semibold text-emerald-700';
+        statusIcon.innerHTML = `
+          <div class="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+        `;
+      } else {
+        statusTitle.className = 'text-sm font-semibold text-red-600';
+        statusIcon.innerHTML = `
+          <div class="w-7 h-7 rounded-full bg-red-50 text-red-600 flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </div>
+        `;
+      }
+    }
+  </script>
+</body>
+</html>
